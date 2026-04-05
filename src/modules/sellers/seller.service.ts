@@ -34,7 +34,11 @@ export const registerSeller = async (
     storeName: input.storeName,
     storeSlug: slug,
     description: input.description,
-    bankDetails: input.bankDetails,
+    bankDetails: {
+      accountName: input.accountName,
+      accountNumber: input.accountNumber,
+      bankName: input.bankName,
+    },
     status: "pending",
   });
 
@@ -78,7 +82,16 @@ export const updateSellerProfile = async (
   }
 
   if (input.description !== undefined) seller.description = input.description;
-  if (input.bankDetails) seller.bankDetails = input.bankDetails;
+
+  // Map flat bank fields to nested bankDetails object
+  if (input.accountName || input.accountNumber || input.bankName) {
+    seller.bankDetails = {
+      accountName: input.accountName ?? seller.bankDetails?.accountName ?? "",
+      accountNumber:
+        input.accountNumber ?? seller.bankDetails?.accountNumber ?? "",
+      bankName: input.bankName ?? seller.bankDetails?.bankName ?? "",
+    };
+  }
 
   await seller.save();
   return seller;
@@ -91,7 +104,7 @@ export const uploadSellerLogo = async (userId: string, buffer: Buffer) => {
 
   const newLogo = await uploadToCloudinary(buffer, "logos");
   const oldLogo = seller.logo;
-  
+
   seller.logo = newLogo;
   await seller.save();
 

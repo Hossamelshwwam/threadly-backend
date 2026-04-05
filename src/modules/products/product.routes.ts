@@ -1,12 +1,17 @@
 import { Router } from "express";
 import { validate } from "../../middleware/validate";
-import { requireAuth, requireAdmin } from "../../middleware/auth";
+import {
+  requireAuth,
+  requireAdmin,
+  requireSellerOrAdmin,
+} from "../../middleware/auth";
 import { upload } from "../../lib/upload";
 import * as controller from "./product.controller";
 import {
   createProductSchema,
   updateProductSchema,
   listProductsQuerySchema,
+  deleteProductImageSchema,
 } from "./product.schema";
 
 /**
@@ -77,6 +82,7 @@ const router = Router();
  *               name: { type: string }
  *               description: { type: string }
  *               categoryId: { type: string }
+ *               sellerId: { type: string, description: "Optional seller ID (Admin only)" }
  *               basePrice: { type: number }
  *               status: { type: string, enum: [draft, active], default: draft }
  *               attributes:
@@ -98,6 +104,32 @@ router.get(
 
 /**
  * @swagger
+ * /products/me:
+ *   get:
+ *     tags: [Products]
+ *     summary: List own products (for Sellers and Admins)
+ *     description: Returns products belonging to the logged-in seller, or products with no seller assigned if the user is an Admin.
+ *     responses:
+ *       200:
+ *         description: List of products fetched successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 message: { type: string }
+ *                 data: { type: array, items: { $ref: '#/components/schemas/Product' } }
+ */
+router.get(
+  "/me",
+  ...requireSellerOrAdmin,
+  validate(listProductsQuerySchema, "query"),
+  controller.listMyProducts,
+);
+
+/**
+ * @swagger
  * /products/{slug}:
  *   get:
  *     tags: [Products]
@@ -115,56 +147,71 @@ router.get("/:slug", controller.getProductBySlug);
 
 // ── Seller ────────────────────────────────────────────────────────────────────
 
-/**
- * @swagger
- * /products/seller:
- *   get:
- *     tags: [Products]
- *     summary: List seller's own products
- *     responses:
- *       200: { description: Success }
- */
-router.get(
-  "/seller",
-  requireAuth,
-  validate(listProductsQuerySchema, "query"),
-  controller.listMyProducts,
-);
 router.post(
   "",
-  requireAuth,
+  ...requireSellerOrAdmin,
   validate(createProductSchema),
   controller.createProduct,
 );
 
 /**
  * @swagger
- * /products/seller/{id}:
+ * /products/me/{id}:
  *   put:
  *     tags: [Products]
  *     summary: Update a product
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name: { type: string }
+ *               description: { type: string }
+ *               categoryId: { type: string }
+ *               sellerId: { type: string, description: "Optional seller ID (Admin only)" }
+ *               basePrice: { type: number }
+ *               status: { type: string, enum: [draft, active, archived] }
  *     responses:
  *       200: { description: Success }
  *   delete:
  *     tags: [Products]
  *     summary: Archive a product
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
  *     responses:
  *       200: { description: Success }
  */
 router.put(
-  "/seller/:id",
-  requireAuth,
+  "/me/:id",
+  ...requireSellerOrAdmin,
   validate(updateProductSchema),
   controller.updateProduct,
 );
-router.delete("/seller/:id", requireAuth, controller.archiveProduct);
+router.delete("/me/:id", ...requireSellerOrAdmin, controller.archiveProduct);
 
 /**
  * @swagger
- * /products/seller/{id}/images:
+ * /products/me/{id}/images:
  *   post:
  *     tags: [Products]
  *     summary: Upload product images (max 8)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
  *     requestBody:
  *       content:
  *         multipart/form-data:
@@ -179,16 +226,35 @@ router.delete("/seller/:id", requireAuth, controller.archiveProduct);
  *   delete:
  *     tags: [Products]
  *     summary: Delete a product image by URL
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               imageUrl: { type: string, description: "URL of the image to delete" }
+ *             required: [imageUrl]
  *     responses:
  *       200: { description: Success }
  */
 router.post(
-  "/seller/:id/images",
-  requireAuth,
+  "/me/:id/images",
+  ...requireSellerOrAdmin,
   upload.array("images", 8),
   controller.uploadImages,
 );
-router.delete("/seller/:id/images", requireAuth, controller.deleteImage);
+router.delete(
+  "/me/:id/images",
+  ...requireSellerOrAdmin,
+  validate(deleteProductImageSchema),
+  controller.deleteImage,
+);
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
 
@@ -214,6 +280,12 @@ router.get(
  *   patch:
  *     tags: [Products]
  *     summary: Force-archive a product (admin)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
  *     responses:
  *       200: { description: Success }
  */

@@ -9,7 +9,7 @@ export type OrderStatus =
   | "cancelled";
 
 export type PaymentStatus = "unpaid" | "paid" | "refunded";
-export type PaymentMethod = "credit_card" | "cash_on_delivery" | "instapay";
+export type PaymentMethod = "credit_card" | "cash_on_delivery";
 
 export interface IShippingAddress {
   fullName: string;
@@ -84,7 +84,7 @@ const orderSchema = new Schema<IOrder>(
     },
     paymentMethod: {
       type: String,
-      enum: ["credit_card", "cash_on_delivery", "instapay"],
+      enum: ["credit_card", "cash_on_delivery"],
       required: true,
     },
   },

@@ -40,6 +40,24 @@ router.get("/:productId/variants", controller.listVariants);
  *   post:
  *     tags: [Inventory]
  *     summary: Add a single variant to a product
+ *     parameters:
+ *       - in: path
+ *         name: productId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sku, size, color, stock, price]
+ *             properties:
+ *               sku: { type: string }
+ *               size: { type: string }
+ *               color: { type: string }
+ *               stock: { type: number }
+ *               price: { type: number }
  *     responses:
  *       200: { description: Success }
  */
@@ -56,6 +74,30 @@ router.post(
  *   post:
  *     tags: [Inventory]
  *     summary: Bulk-add multiple variants at once
+ *     parameters:
+ *       - in: path
+ *         name: productId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [variants]
+ *             properties:
+ *               variants:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [sku, size, color, stock, price]
+ *                   properties:
+ *                     sku: { type: string }
+ *                     size: { type: string }
+ *                     color: { type: string }
+ *                     stock: { type: number }
+ *                     price: { type: number }
  *     responses:
  *       200: { description: Success }
  */
@@ -72,11 +114,31 @@ router.post(
  *   put:
  *     tags: [Inventory]
  *     summary: Update a variant (size, color, price, stock)
+ *     parameters:
+ *       - in: path
+ *         name: variantId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               size: { type: string }
+ *               color: { type: string }
+ *               stock: { type: number }
+ *               price: { type: number }
  *     responses:
  *       200: { description: Success }
  *   delete:
  *     tags: [Inventory]
  *     summary: Delete a variant (blocked if has reserved stock)
+ *     parameters:
+ *       - in: path
+ *         name: variantId
+ *         required: true
+ *         schema: { type: string }
  *     responses:
  *       200: { description: Success }
  */
@@ -94,6 +156,11 @@ router.delete("/variants/:variantId", requireAuth, controller.deleteVariant);
  *   patch:
  *     tags: [Inventory]
  *     summary: Add stock to a variant
+ *     parameters:
+ *       - in: path
+ *         name: variantId
+ *         required: true
+ *         schema: { type: string }
  *     requestBody:
  *       required: true
  *       content:

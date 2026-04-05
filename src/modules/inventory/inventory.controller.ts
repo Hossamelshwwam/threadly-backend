@@ -8,6 +8,7 @@ export const createVariant = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const data = await inventoryService.createVariant(
       req.user!.userId,
+      req.user!.role,
       req.params.productId as string,
       req.body,
     );
@@ -19,6 +20,7 @@ export const bulkCreateVariants = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const data = await inventoryService.bulkCreateVariants(
       req.user!.userId,
+      req.user!.role,
       req.params.productId as string,
       req.body,
     );
@@ -37,6 +39,7 @@ export const updateVariant = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const data = await inventoryService.updateVariant(
       req.user!.userId,
+      req.user!.role,
       req.params.variantId as string,
       req.body,
     );
@@ -48,6 +51,7 @@ export const deleteVariant = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     await inventoryService.deleteVariant(
       req.user!.userId,
+      req.user!.role,
       req.params.variantId as string,
     );
     sendSuccess(res, null, "Variant deleted");
@@ -59,6 +63,7 @@ export const restockVariant = asyncHandler(
     const { quantity } = req.body;
     const data = await inventoryService.restockVariant(
       req.user!.userId,
+      req.user!.role,
       req.params.variantId as string,
       Number(quantity),
     );

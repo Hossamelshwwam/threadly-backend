@@ -36,7 +36,7 @@ const productSchema = new Schema<IProduct>(
     sellerId: {
       type: Schema.Types.ObjectId,
       ref: "SellerProfile",
-      required: true,
+      required: false, // allow admin-only products
     },
     categoryId: {
       type: Schema.Types.ObjectId,
@@ -87,7 +87,6 @@ const productSchema = new Schema<IProduct>(
 
 productSchema.index({ sellerId: 1 });
 productSchema.index({ categoryId: 1 });
-productSchema.index({ slug: 1 });
 productSchema.index({ status: 1 });
 productSchema.index({ name: "text", description: "text" }); // full-text search
 productSchema.index({ basePrice: 1 });

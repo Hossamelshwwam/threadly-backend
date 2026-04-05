@@ -10,7 +10,8 @@ import {
 } from "./product.schema";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
-const getApprovedSeller = async (userId: string) => {
+const getApprovedSeller = async (userId: string, role: string) => {
+  if (role === "admin") return null;
   const seller = await SellerProfile.findOne({ userId });
   if (!seller) throw new AppError("Seller profile not found", 404);
   if (seller.status !== "approved")
@@ -18,10 +19,14 @@ const getApprovedSeller = async (userId: string) => {
   return seller;
 };
 
-const assertProductOwner = async (productId: string, sellerId: string) => {
+const assertProductOwner = async (
+  productId: string,
+  sellerId: string | null,
+  role: string,
+) => {
   const product = await Product.findById(productId);
   if (!product) throw new AppError("Product not found", 404);
-  if (product.sellerId.toString() !== sellerId)
+  if (role !== "admin" && product.sellerId.toString() !== sellerId)
     throw new AppError("Forbidden", 403);
   return product;
 };
@@ -29,9 +34,15 @@ const assertProductOwner = async (productId: string, sellerId: string) => {
 // ── Create ────────────────────────────────────────────────────────────────────
 export const createProduct = async (
   userId: string,
+  role: string,
   input: CreateProductInput,
 ) => {
-  const seller = await getApprovedSeller(userId);
+  const seller = await getApprovedSeller(userId, role);
+
+  if (role === "admin" && input.sellerId) {
+    const sellerExists = await SellerProfile.findById(input.sellerId);
+    if (!sellerExists) throw new AppError("Seller not found", 404);
+  }
 
   const category = await Category.findById(input.categoryId);
   if (!category || !category.isActive)
@@ -43,7 +54,7 @@ export const createProduct = async (
     slug = uniqueSlug(input.name, Date.now().toString().slice(-5));
 
   const product = await Product.create({
-    sellerId: seller._id,
+    sellerId: role === "admin" ? input.sellerId || null : seller?._id,
     categoryId: input.categoryId,
     name: input.name,
     slug,
@@ -59,11 +70,16 @@ export const createProduct = async (
 // ── Upload images ─────────────────────────────────────────────────────────────
 export const uploadProductImages = async (
   userId: string,
+  role: string,
   productId: string,
   buffers: Buffer[],
 ) => {
-  const seller = await getApprovedSeller(userId);
-  const product = await assertProductOwner(productId, seller._id.toString());
+  const seller = await getApprovedSeller(userId, role);
+  const product = await assertProductOwner(
+    productId,
+    seller?._id?.toString() ?? null,
+    role,
+  );
 
   if (product.images.length + buffers.length > 8)
     throw new AppError(
@@ -76,18 +92,22 @@ export const uploadProductImages = async (
   );
   product.images.push(...urls);
   await product.save();
-
   return { images: product.images };
 };
 
 // ── Delete single image ───────────────────────────────────────────────────────
 export const deleteProductImage = async (
   userId: string,
+  role: string,
   productId: string,
   imageUrl: string,
 ) => {
-  const seller = await getApprovedSeller(userId);
-  const product = await assertProductOwner(productId, seller._id.toString());
+  const seller = await getApprovedSeller(userId, role);
+  const product = await assertProductOwner(
+    productId,
+    seller?._id?.toString() ?? null,
+    role,
+  );
 
   if (!product.images.includes(imageUrl))
     throw new AppError("Image not found on this product", 404);
@@ -95,24 +115,34 @@ export const deleteProductImage = async (
   await deleteFromCloudinary(imageUrl).catch(() => null);
   product.images = product.images.filter((img) => img !== imageUrl);
   await product.save();
-
   return { images: product.images };
 };
 
 // ── Update ────────────────────────────────────────────────────────────────────
 export const updateProduct = async (
   userId: string,
+  role: string,
   productId: string,
   input: UpdateProductInput,
 ) => {
-  const seller = await getApprovedSeller(userId);
-  const product = await assertProductOwner(productId, seller._id.toString());
+  const seller = await getApprovedSeller(userId, role);
+  const product = await assertProductOwner(
+    productId,
+    seller?._id?.toString() ?? null,
+    role,
+  );
 
   if (input.categoryId) {
     const category = await Category.findById(input.categoryId);
     if (!category || !category.isActive)
       throw new AppError("Category not found", 404);
     product.categoryId = category._id;
+  }
+
+  if (role === "admin" && input.sellerId) {
+    const sellerExists = await SellerProfile.findById(input.sellerId);
+    if (!sellerExists) throw new AppError("Seller not found", 404);
+    product.sellerId = sellerExists._id as any;
   }
 
   if (input.name && input.name !== product.name) {
@@ -137,9 +167,17 @@ export const updateProduct = async (
 };
 
 // ── Archive (soft delete) ─────────────────────────────────────────────────────
-export const archiveProduct = async (userId: string, productId: string) => {
-  const seller = await getApprovedSeller(userId);
-  const product = await assertProductOwner(productId, seller._id.toString());
+export const archiveProduct = async (
+  userId: string,
+  role: string,
+  productId: string,
+) => {
+  const seller = await getApprovedSeller(userId, role);
+  const product = await assertProductOwner(
+    productId,
+    seller?._id?.toString() ?? null,
+    role,
+  );
   product.status = "archived";
   await product.save();
   return product;
@@ -150,6 +188,7 @@ export const getProductBySlug = async (slug: string) => {
   const product = await Product.findOne({ slug, status: "active" })
     .populate("categoryId", "name slug")
     .populate("sellerId", "storeName storeSlug logo rating");
+
   if (!product) throw new AppError("Product not found", 404);
 
   const variants = await Inventory.find({ productId: product._id }).select(
@@ -213,14 +252,18 @@ export const listProducts = async (query: ListProductsQuery) => {
 // ── Seller: list own products ─────────────────────────────────────────────────
 export const listMyProducts = async (
   userId: string,
+  role: string,
   query: ListProductsQuery,
 ) => {
   const seller = await SellerProfile.findOne({ userId });
-  if (!seller) throw new AppError("Seller profile not found", 404);
+  if (!seller && role !== "admin")
+    throw new AppError("Seller profile not found", 404);
 
   const { skip, limit, page } = getPagination(query.page, query.limit);
 
-  const filter: Record<string, unknown> = { sellerId: seller._id };
+  const filter: Record<string, unknown> = seller
+    ? { sellerId: seller._id }
+    : { sellerId: null };
   if (query.status) filter.status = query.status;
   if (query.search) filter.$text = { $search: query.search };
 

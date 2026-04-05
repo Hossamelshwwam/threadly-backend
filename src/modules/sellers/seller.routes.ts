@@ -52,16 +52,13 @@ router.get("/stores/:slug", controller.getStorefront);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [storeName, bankDetails]
+ *             required: [storeName, accountName, accountNumber, bankName]
  *             properties:
- *               storeName:   { type: string }
- *               description: { type: string }
- *               bankDetails:
- *                 type: object
- *                 properties:
- *                   accountName:   { type: string }
- *                   accountNumber: { type: string }
- *                   bankName:      { type: string }
+ *               storeName:     { type: string }
+ *               description:   { type: string }
+ *               accountName:   { type: string }
+ *               accountNumber: { type: string }
+ *               bankName:      { type: string }
  *     responses:
  *       200: { description: Registration successful }
  *       409: { description: Store already exists }
@@ -93,12 +90,9 @@ router.post(
  *             properties:
  *               storeName: { type: string }
  *               description: { type: string }
- *               bankDetails:
- *                 type: object
- *                 properties:
- *                   accountName: { type: string }
- *                   accountNumber: { type: string }
- *                   bankName: { type: string }
+ *               accountName: { type: string }
+ *               accountNumber: { type: string }
+ *               bankName: { type: string }
  *     responses:
  *       200: { description: Profile updated }
  */

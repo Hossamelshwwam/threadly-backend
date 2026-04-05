@@ -3,23 +3,17 @@ import { z } from "zod";
 export const registerSellerSchema = z.object({
   storeName: z.string().min(2).max(80),
   description: z.string().max(1000).optional(),
-  bankDetails: z.object({
-    accountName: z.string().min(2),
-    accountNumber: z.string().min(5),
-    bankName: z.string().min(2),
-  }),
+  accountName: z.string().min(2),
+  accountNumber: z.string().min(5),
+  bankName: z.string().min(2),
 });
 
 export const updateSellerSchema = z.object({
   storeName: z.string().min(2).max(80).optional(),
   description: z.string().max(1000).optional(),
-  bankDetails: z
-    .object({
-      accountName: z.string().min(2),
-      accountNumber: z.string().min(5),
-      bankName: z.string().min(2),
-    })
-    .optional(),
+  accountName: z.string().min(2).optional(),
+  accountNumber: z.string().min(5).optional(),
+  bankName: z.string().min(2).optional(),
 });
 
 export const adminUpdateSellerStatusSchema = z.object({

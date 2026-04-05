@@ -7,14 +7,20 @@ import {
 } from "./inventory.schema";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
-const assertSellerOwnsProduct = async (userId: string, productId: string) => {
+const assertSellerOwnsProduct = async (
+  userId: string,
+  role: string,
+  productId: string,
+) => {
+  const product = await Product.findById(productId);
+  if (!product) throw new AppError("Product not found", 404);
+
+  if (role === "admin") return { seller: null, product };
+
   const seller = await SellerProfile.findOne({ userId });
   if (!seller) throw new AppError("Seller profile not found", 404);
   if (seller.status !== "approved")
     throw new AppError("Store not approved", 403);
-
-  const product = await Product.findById(productId);
-  if (!product) throw new AppError("Product not found", 404);
   if (product.sellerId.toString() !== seller._id.toString())
     throw new AppError("Forbidden", 403);
 
@@ -24,10 +30,11 @@ const assertSellerOwnsProduct = async (userId: string, productId: string) => {
 // ── Create single variant ─────────────────────────────────────────────────────
 export const createVariant = async (
   userId: string,
+  role: string,
   productId: string,
   input: CreateVariantInput,
 ) => {
-  await assertSellerOwnsProduct(userId, productId);
+  await assertSellerOwnsProduct(userId, role, productId);
 
   const existing = await Inventory.findOne({
     productId,
@@ -50,10 +57,11 @@ export const createVariant = async (
 // ── Bulk create variants ──────────────────────────────────────────────────────
 export const bulkCreateVariants = async (
   userId: string,
+  role: string,
   productId: string,
   input: BulkCreateVariantsInput,
 ) => {
-  await assertSellerOwnsProduct(userId, productId);
+  await assertSellerOwnsProduct(userId, role, productId);
 
   // Check for duplicate SKUs within the request
   const skus = input.variants.map((v) => v.sku.toUpperCase());
@@ -93,13 +101,14 @@ export const listVariants = async (productId: string) => {
 // ── Update variant ────────────────────────────────────────────────────────────
 export const updateVariant = async (
   userId: string,
+  role: string,
   variantId: string,
   input: UpdateVariantInput,
 ) => {
   const variant = await Inventory.findById(variantId);
   if (!variant) throw new AppError("Variant not found", 404);
 
-  await assertSellerOwnsProduct(userId, variant.productId.toString());
+  await assertSellerOwnsProduct(userId, role, variant.productId.toString());
 
   // Check no collision if size or color changed
   if (input.size || input.color) {
@@ -128,11 +137,15 @@ export const updateVariant = async (
 };
 
 // ── Delete variant ────────────────────────────────────────────────────────────
-export const deleteVariant = async (userId: string, variantId: string) => {
+export const deleteVariant = async (
+  userId: string,
+  role: string,
+  variantId: string,
+) => {
   const variant = await Inventory.findById(variantId);
   if (!variant) throw new AppError("Variant not found", 404);
 
-  await assertSellerOwnsProduct(userId, variant.productId.toString());
+  await assertSellerOwnsProduct(userId, role, variant.productId.toString());
 
   if (variant.reserved > 0)
     throw new AppError(
@@ -146,6 +159,7 @@ export const deleteVariant = async (userId: string, variantId: string) => {
 // ── Restock ───────────────────────────────────────────────────────────────────
 export const restockVariant = async (
   userId: string,
+  role: string,
   variantId: string,
   quantity: number,
 ) => {
@@ -154,7 +168,7 @@ export const restockVariant = async (
   const variant = await Inventory.findById(variantId);
   if (!variant) throw new AppError("Variant not found", 404);
 
-  await assertSellerOwnsProduct(userId, variant.productId.toString());
+  await assertSellerOwnsProduct(userId, role, variant.productId.toString());
 
   variant.stock += quantity;
   await variant.save();

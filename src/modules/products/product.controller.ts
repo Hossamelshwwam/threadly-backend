@@ -6,7 +6,11 @@ import * as productService from "./product.service";
 
 export const createProduct = asyncHandler(
   async (req: AuthRequest, res: Response) => {
-    const data = await productService.createProduct(req.user!.userId, req.body);
+    const data = await productService.createProduct(
+      req.user!.userId,
+      req.user!.role,
+      req.body,
+    );
     sendSuccess(res, data, "Product created", 201);
   },
 );
@@ -20,6 +24,7 @@ export const uploadImages = asyncHandler(
     const buffers = (req.files as Express.Multer.File[]).map((f) => f.buffer);
     const data = await productService.uploadProductImages(
       req.user!.userId,
+      req.user!.role,
       req.params.id as string,
       buffers,
     );
@@ -36,6 +41,7 @@ export const deleteImage = asyncHandler(
     }
     const data = await productService.deleteProductImage(
       req.user!.userId,
+      req.user!.role,
       req.params.id as string,
       imageUrl,
     );
@@ -47,6 +53,7 @@ export const updateProduct = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const data = await productService.updateProduct(
       req.user!.userId,
+      req.user!.role,
       req.params.id as string,
       req.body,
     );
@@ -58,6 +65,7 @@ export const archiveProduct = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const data = await productService.archiveProduct(
       req.user!.userId,
+      req.user!.role,
       req.params.id as string,
     );
     sendSuccess(res, data, "Product archived");
@@ -78,6 +86,7 @@ export const listMyProducts = asyncHandler(
   async (req: AuthRequest, res: Response) => {
     const data = await productService.listMyProducts(
       req.user!.userId,
+      req.user!.role,
       req.query as never,
     );
     sendSuccess(res, data.products, "Products fetched", 200, data.pagination);
