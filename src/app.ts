@@ -1,0 +1,59 @@
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import morgan from "morgan";
+import cookieParser from "cookie-parser";
+import swaggerUi from "swagger-ui-express";
+
+import { env } from "./config/env";
+import { swaggerSpec } from "./config/swagger";
+import { errorHandler } from "./middleware/errorHandler";
+import { globalLimiter } from "./middleware/rateLimiter";
+
+import authRoutes from "./modules/auth/auth.routes";
+import sellerRoutes from "./modules/sellers/seller.routes";
+import inventoryRoutes from "./modules/inventory/inventory.routes";
+import productRoutes from "./modules/products/product.routes";
+
+const app = express();
+
+// ── Security & parsing ────────────────────────────────────────────────────────
+app.use(helmet());
+app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
+
+// ── Logging ───────────────────────────────────────────────────────────────────
+if (env.NODE_ENV !== "test") app.use(morgan("dev"));
+
+// ── Rate limiting ─────────────────────────────────────────────────────────────
+app.use("/api", globalLimiter);
+
+// ── Swagger ───────────────────────────────────────────────────────────────────
+app.use(
+  "/api-docs",
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec, { explorer: true }),
+);
+
+// ── Routes ────────────────────────────────────────────────────────────────────
+app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/seller", sellerRoutes);
+app.use("/api/v1/inventory", inventoryRoutes);
+app.use("/api/v1/products", productRoutes);
+
+// ── Health check ──────────────────────────────────────────────────────────────
+app.get("/health", (_req, res) =>
+  res.json({ status: "ok", env: env.NODE_ENV }),
+);
+
+// ── 404 ───────────────────────────────────────────────────────────────────────
+app.use((_req, res) =>
+  res.status(404).json({ success: false, message: "Route not found" }),
+);
+
+// ── Error handler ─────────────────────────────────────────────────────────────
+app.use(errorHandler);
+
+export default app;
