@@ -23,6 +23,7 @@ export const getMyOrder = asyncHandler(
 
 export const listMyOrders = asyncHandler(
   async (req: AuthRequest, res: Response) => {
+    console.log(req.user!.userId);
     const data = await orderService.listMyOrders(
       req.user!.userId,
       req.query as never,
@@ -38,6 +39,13 @@ export const cancelOrderItem = asyncHandler(
       req.params.itemId as string,
     );
     sendSuccess(res, data, "Order item cancelled");
+  },
+);
+
+export const getPendingReviews = asyncHandler(
+  async (req: AuthRequest, res: Response) => {
+    const data = await orderService.getPendingReviews(req.user!.userId);
+    sendSuccess(res, data, "Pending reviews fetched");
   },
 );
 
@@ -62,6 +70,16 @@ export const updateOrderItemStatus = asyncHandler(
   },
 );
 
+export const adminUpdateOrderItemStatus = asyncHandler(
+  async (req: AuthRequest, res: Response) => {
+    const data = await orderService.adminUpdateOrderItemStatus(
+      req.params.itemId as string,
+      req.body,
+    );
+    sendSuccess(res, data, "Order item status updated");
+  },
+);
+
 export const adminListOrders = asyncHandler(async (req, res: Response) => {
   const data = await orderService.adminListOrders(req.query as never);
   sendSuccess(res, data.orders, "Orders fetched", 200, data.pagination);
@@ -73,6 +91,9 @@ export const adminGetOrder = asyncHandler(async (req, res: Response) => {
 });
 
 export const adminUpdateOrder = asyncHandler(async (req, res: Response) => {
-  const data = await orderService.adminUpdateOrder(req.params.id as string, req.body);
+  const data = await orderService.adminUpdateOrder(
+    req.params.id as string,
+    req.body,
+  );
   sendSuccess(res, data, "Order updated");
 });

@@ -7,6 +7,8 @@ import {
   Product,
   SellerProfile,
   SellerPayout,
+  Review,
+  User,
 } from "../../models";
 import { AppError } from "../../middleware/errorHandler";
 import { clearCart } from "../cart/cart.service";
@@ -19,9 +21,225 @@ import {
   ListOrdersQuery,
 } from "./order.schema";
 
+// ── Shared: status transition map ─────────────────────────────────────────────
+const STATUS_TRANSITIONS: Record<string, string[]> = {
+  pending: ["processing", "cancelled"],
+  processing: ["shipped", "cancelled"],
+  shipped: ["delivered"],
+};
+
+// ── Shared: sync parent order status ─────────────────────────────────────────
+const syncOrderStatus = async (
+  orderId: string,
+  session: mongoose.ClientSession,
+) => {
+  const order = await Order.findById(orderId).session(session);
+  if (!order) return;
+
+  const items = await OrderItem.find({ orderId }).session(session);
+  const statuses = items.map((i) => i.status);
+
+  let newStatus: string = order.status;
+
+  if (statuses.every((s) => s === "cancelled")) {
+    newStatus = "cancelled";
+  } else if (statuses.every((s) => s === "delivered")) {
+    newStatus = "delivered";
+  } else if (statuses.every((s) => s === "shipped" || s === "delivered")) {
+    newStatus = "shipped";
+  } else if (statuses.some((s) => s === "shipped" || s === "delivered")) {
+    newStatus = "partially_shipped";
+  } else if (statuses.some((s) => s === "processing")) {
+    newStatus = "confirmed";
+  }
+
+  if (newStatus !== order.status) {
+    order.status = newStatus as typeof order.status;
+    await order.save({ session });
+  }
+};
+
+// ── Shared: check and update payment status ────────────────────────────────
+const checkAndUpdatePaymentStatus = async (
+  orderId: string,
+  session: mongoose.ClientSession,
+) => {
+  const order = await Order.findById(orderId).session(session);
+  if (
+    order &&
+    order.paymentMethod === "cash_on_delivery" &&
+    order.paymentStatus === "unpaid"
+  ) {
+    const allItems = await OrderItem.find({ orderId: order._id }).session(
+      session,
+    );
+    // Include the current item's new status in the check
+    const allDelivered = allItems.every((i) => i.status === "delivered");
+
+    if (allDelivered) {
+      order.paymentStatus = "paid";
+      await order.save({ session });
+    }
+  }
+};
+
+// ── Shared: handle item delivery side effects ─────────────────────────────────
+const handleDelivery = async (
+  item: InstanceType<typeof OrderItem>,
+  session: mongoose.ClientSession,
+) => {
+  // Deduct stock, release reserved
+  await Inventory.findByIdAndUpdate(
+    item.inventoryId,
+    { $inc: { stock: -item.quantity, reserved: -item.quantity } },
+    { session },
+  );
+
+  // Only create payout if item belongs to a seller (not admin product)
+  if (item.sellerId) {
+    await SellerProfile.findByIdAndUpdate(
+      item.sellerId,
+      { $inc: { totalSales: item.quantity } },
+      { session },
+    );
+
+    const platformFeePercent = env.PLATFORM_FEE_PERCENT / 100;
+    const platformFee = parseFloat(
+      (item.total * platformFeePercent).toFixed(2),
+    );
+    const netAmount = parseFloat((item.total - platformFee).toFixed(2));
+
+    await SellerPayout.create(
+      [
+        {
+          sellerId: item.sellerId,
+          orderId: item.orderId,
+          amount: item.total,
+          platformFee,
+          netAmount,
+          status: "pending",
+        },
+      ],
+      { session, ordered: true },
+    );
+  }
+
+  // If cash on delivery — mark order as paid when all items are delivered
+  await checkAndUpdatePaymentStatus(item.orderId.toString(), session);
+};
+
+// ── Shared: apply item status transition ──────────────────────────────────────
+const applyItemStatusTransition = async (
+  item: InstanceType<typeof OrderItem>,
+  input: UpdateOrderItemStatusInput,
+  session: mongoose.ClientSession,
+) => {
+  const allowed = STATUS_TRANSITIONS[item.status] ?? [];
+  if (!allowed.includes(input.status))
+    throw new AppError(
+      `Cannot transition from "${item.status}" to "${input.status}"`,
+      400,
+    );
+
+  const previousStatus = item.status;
+  item.status = input.status;
+  if (input.trackingNumber) item.trackingNumber = input.trackingNumber;
+  await item.save({ session });
+
+  if (input.status === "cancelled") {
+    await Inventory.findByIdAndUpdate(
+      item.inventoryId,
+      { $inc: { reserved: -item.quantity } },
+      { session },
+    );
+  }
+
+  if (input.status === "delivered" && previousStatus !== "delivered") {
+    await handleDelivery(item, session);
+  }
+
+  await syncOrderStatus(item.orderId.toString(), session);
+};
+
+// ── Resolve shipping address ─────────────────────────────────────────────
+const resolveShippingAddress = async (
+  userId: string,
+  shippingInput: PlaceOrderInput["shippingAddress"],
+  session: mongoose.ClientSession,
+) => {
+  const user = await User.findById(userId)
+    .select("name phone addresses")
+    .session(session);
+
+  if (!user) {
+    throw new AppError("User not found", 404);
+  }
+
+  // ── Use saved address ─────────────────────
+  if (shippingInput.addressId) {
+    const existingAddress = user.addresses.find(
+      (a) => a._id?.toString() === shippingInput.addressId,
+    );
+
+    if (!existingAddress) {
+      throw new AppError("Address not found", 404);
+    }
+
+    return {
+      fullName: user.name,
+      street: existingAddress.street,
+      city: existingAddress.city,
+      state: existingAddress.state,
+      postalCode: existingAddress.postalCode,
+      country: existingAddress.country,
+      phone: user.phone,
+    };
+  }
+
+  // ── Use new address ───────────────────────
+  if (shippingInput.newAddress) {
+    const newAddress = shippingInput.newAddress;
+
+    const finalShippingAddress = {
+      fullName: newAddress.fullName,
+      street: newAddress.street,
+      city: newAddress.city,
+      state: newAddress.state,
+      postalCode: newAddress.postalCode,
+      country: newAddress.country,
+      phone: newAddress.phone,
+    };
+
+    // Save to addresses list
+    if (newAddress.saveToAddresses) {
+      if (newAddress.isDefault) {
+        user.addresses.forEach((a) => {
+          a.isDefault = false;
+        });
+      }
+
+      user.addresses.push({
+        label: newAddress.label || "Home",
+        street: newAddress.street,
+        city: newAddress.city,
+        state: newAddress.state,
+        postalCode: newAddress.postalCode,
+        country: newAddress.country,
+        isDefault: newAddress.isDefault || user.addresses.length === 0,
+      } as never);
+
+      await user.save({ session });
+    }
+
+    return finalShippingAddress;
+  }
+
+  throw new AppError("Shipping address is required", 400);
+};
+
 // ── Place order ───────────────────────────────────────────────────────────────
 export const placeOrder = async (userId: string, input: PlaceOrderInput) => {
-  // 1. Load cart
+  // 1. Load cart with inventory details
   const cart = await Cart.findOne({ userId }).populate("items.inventoryId");
   if (!cart || cart.items.length === 0)
     throw new AppError("Your cart is empty", 400);
@@ -31,6 +249,13 @@ export const placeOrder = async (userId: string, input: PlaceOrderInput) => {
   session.startTransaction();
 
   try {
+    // 3. Resolve shipping address (supports saved + new addresses + automatic saving)
+    const shippingAddress = await resolveShippingAddress(
+      userId,
+      input.shippingAddress,
+      session,
+    );
+
     const orderItemsData: {
       productId: mongoose.Types.ObjectId;
       sellerId: mongoose.Types.ObjectId;
@@ -46,7 +271,7 @@ export const placeOrder = async (userId: string, input: PlaceOrderInput) => {
 
     let subtotal = 0;
 
-    // 3. Validate each cart item
+    // 4. Validate each cart item
     for (const item of cart.items) {
       const variant = await Inventory.findById(item.inventoryId._id).session(
         session,
@@ -76,7 +301,7 @@ export const placeOrder = async (userId: string, input: PlaceOrderInput) => {
 
       orderItemsData.push({
         productId: product._id,
-        sellerId: product.sellerId,
+        sellerId: product?.sellerId ?? null,
         inventoryId: variant._id,
         productName: product.name,
         productImage: product.images[0],
@@ -88,12 +313,12 @@ export const placeOrder = async (userId: string, input: PlaceOrderInput) => {
       });
     }
 
-    // 4. Create the Order
+    // 5. Create the Order
     const [order] = await Order.create(
       [
         {
           buyerId: userId,
-          shippingAddress: input.shippingAddress,
+          shippingAddress,
           subtotal,
           total: subtotal,
           paymentMethod: input.paymentMethod,
@@ -102,23 +327,23 @@ export const placeOrder = async (userId: string, input: PlaceOrderInput) => {
           status: "pending",
         },
       ],
-      { session },
+      { session, ordered: true },
     );
 
-    // 5. Create all OrderItems
+    // 6. Create all OrderItems
     const orderItems = await OrderItem.create(
       orderItemsData.map((item) => ({
         ...item,
         orderId: order._id,
         status: "pending",
       })),
-      { session },
+      { session, ordered: true },
     );
 
-    // 6. Commit transaction
+    // 7. Commit transaction
     await session.commitTransaction();
 
-    // 7. Clear cart outside transaction (non-critical)
+    // 8. Clear cart outside transaction (non-critical)
     await clearCart(userId).catch(() => null);
 
     return { order, orderItems };
@@ -226,6 +451,31 @@ export const cancelOrderItem = async (userId: string, itemId: string) => {
   }
 };
 
+// ── Get pending reviews (buyer) ─────────────────────────────────────────
+export const getPendingReviews = async (userId: string) => {
+  // Get all delivered order items for this buyer
+  const orders = await Order.find({ buyerId: userId });
+  const orderIds = orders.map((o) => o._id);
+
+  const deliveredItems = await OrderItem.find({
+    orderId: { $in: orderIds },
+    status: "delivered",
+  }).populate("productId", "name slug images");
+
+  // Get items already reviewed
+  const reviewedItemIds = await Review.find({ buyerId: userId }).distinct(
+    "orderItemId",
+  );
+
+  // Filter out already reviewed
+  const pending = deliveredItems.filter(
+    (item) =>
+      !reviewedItemIds.map((id) => id.toString()).includes(item._id.toString()),
+  );
+
+  return pending;
+};
+
 // ── Seller: list own order items ──────────────────────────────────────────────
 export const listSellerOrderItems = async (
   userId: string,
@@ -266,81 +516,14 @@ export const updateOrderItemStatus = async (
 
   const item = await OrderItem.findById(itemId);
   if (!item) throw new AppError("Order item not found", 404);
-  if (item.sellerId.toString() !== seller._id.toString())
+  if (item.sellerId?.toString() !== seller._id.toString())
     throw new AppError("Forbidden", 403);
-
-  // Validate status transition
-  const transitions: Record<string, string[]> = {
-    pending: ["processing", "cancelled"],
-    processing: ["shipped", "cancelled"],
-    shipped: ["delivered"],
-  };
-
-  const allowed = transitions[item.status] ?? [];
-  if (!allowed.includes(input.status))
-    throw new AppError(
-      `Cannot transition from "${item.status}" to "${input.status}"`,
-      400,
-    );
 
   const session = await mongoose.startSession();
   session.startTransaction();
 
   try {
-    const previousStatus = item.status;
-    item.status = input.status;
-    if (input.trackingNumber) item.trackingNumber = input.trackingNumber;
-    await item.save({ session });
-
-    // If cancelled by seller — release reserved stock
-    if (input.status === "cancelled") {
-      await Inventory.findByIdAndUpdate(
-        item.inventoryId,
-        { $inc: { reserved: -item.quantity } },
-        { session },
-      );
-    }
-
-    // If delivered — deduct stock, release reserved, create payout
-    if (input.status === "delivered" && previousStatus !== "delivered") {
-      await Inventory.findByIdAndUpdate(
-        item.inventoryId,
-        { $inc: { stock: -item.quantity, reserved: -item.quantity } },
-        { session },
-      );
-
-      // Increment seller totalSales
-      await SellerProfile.findByIdAndUpdate(
-        seller._id,
-        { $inc: { totalSales: item.quantity } },
-        { session },
-      );
-
-      // Auto-create payout record
-      const platformFeePercent = env.PLATFORM_FEE_PERCENT / 100;
-      const platformFee = parseFloat(
-        (item.total * platformFeePercent).toFixed(2),
-      );
-      const netAmount = parseFloat((item.total - platformFee).toFixed(2));
-
-      await SellerPayout.create(
-        [
-          {
-            sellerId: seller._id,
-            orderId: item.orderId,
-            amount: item.total,
-            platformFee,
-            netAmount,
-            status: "pending",
-          },
-        ],
-        { session },
-      );
-    }
-
-    // Sync parent Order status
-    await syncOrderStatus(item.orderId.toString(), session);
-
+    await applyItemStatusTransition(item, input, session);
     await session.commitTransaction();
     return item;
   } catch (err) {
@@ -351,34 +534,26 @@ export const updateOrderItemStatus = async (
   }
 };
 
-// ── Sync parent order status based on all its items ──────────────────────────
-const syncOrderStatus = async (
-  orderId: string,
-  session: mongoose.ClientSession,
+// ── Admin: update order item status ──────────────────────────────────────────
+export const adminUpdateOrderItemStatus = async (
+  itemId: string,
+  input: UpdateOrderItemStatusInput,
 ) => {
-  const order = await Order.findById(orderId).session(session);
-  if (!order) return;
+  const item = await OrderItem.findById(itemId);
+  if (!item) throw new AppError("Order item not found", 404);
 
-  const items = await OrderItem.find({ orderId }).session(session);
-  const statuses = items.map((i) => i.status);
+  const session = await mongoose.startSession();
+  session.startTransaction();
 
-  let newStatus: string = order.status;
-
-  if (statuses.every((s) => s === "cancelled")) {
-    newStatus = "cancelled";
-  } else if (statuses.every((s) => s === "delivered")) {
-    newStatus = "delivered";
-  } else if (statuses.every((s) => s === "shipped" || s === "delivered")) {
-    newStatus = "shipped";
-  } else if (statuses.some((s) => s === "shipped" || s === "delivered")) {
-    newStatus = "partially_shipped";
-  } else if (statuses.some((s) => s === "processing")) {
-    newStatus = "confirmed";
-  }
-
-  if (newStatus !== order.status) {
-    order.status = newStatus as typeof order.status;
-    await order.save({ session });
+  try {
+    await applyItemStatusTransition(item, input, session);
+    await session.commitTransaction();
+    return item;
+  } catch (err) {
+    await session.abortTransaction();
+    throw err;
+  } finally {
+    session.endSession();
   }
 };
 

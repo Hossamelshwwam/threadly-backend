@@ -40,7 +40,8 @@ const orderItemSchema = new Schema<IOrderItem>(
     sellerId: {
       type: Schema.Types.ObjectId,
       ref: "SellerProfile",
-      required: true,
+      required: false,
+      default: null,
     },
     inventoryId: {
       type: Schema.Types.ObjectId,

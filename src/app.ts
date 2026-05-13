@@ -17,6 +17,9 @@ import productRoutes from "./modules/products/product.routes";
 import categoryRoutes from "./modules/categories/category.routes";
 import cartRoutes from "./modules/cart/cart.routes";
 import orderRoutes from "./modules/orders/order.routes";
+import payoutRoutes from "./modules/payouts/payout.routes";
+import reviewRoutes from "./modules/reviews/review.routes";
+import userRoutes from "./modules/users/user.routes";
 
 const app = express();
 
@@ -42,12 +45,15 @@ app.use(
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/seller", sellerRoutes);
 app.use("/api/v1/inventory", inventoryRoutes);
 app.use("/api/v1/products", productRoutes);
 app.use("/api/v1/categories", categoryRoutes);
 app.use("/api/v1/cart", cartRoutes);
 app.use("/api/v1/orders", orderRoutes);
+app.use("/api/v1/payouts", payoutRoutes);
+app.use("/api/v1/reviews", reviewRoutes);
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get("/health", (_req, res) =>

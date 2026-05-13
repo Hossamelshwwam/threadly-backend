@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validate } from "../../middleware/validate";
-import { requireAuth, requireAdmin } from "../../middleware/auth";
+import { requireAuth, requireAdmin, requireRole } from "../../middleware/auth";
 import * as controller from "./order.controller";
 import {
   placeOrderSchema,
@@ -164,7 +164,7 @@ router.get(
 
 /**
  * @swagger
- * /orders/{id}:
+ * /orders/get-order/{id}:
  *   get:
  *     tags: [Orders]
  *     summary: Get a single order with all its items
@@ -192,7 +192,7 @@ router.get(
  *       403: { description: Forbidden — not your order }
  *       404: { description: Order not found }
  */
-router.get("/:id", requireAuth, controller.getMyOrder);
+router.get("/get-order/:id", requireAuth, controller.getMyOrder);
 
 /**
  * @swagger
@@ -221,6 +221,28 @@ router.get("/:id", requireAuth, controller.getMyOrder);
  *       404: { description: Item not found }
  */
 router.put("/items/:itemId/cancel", requireAuth, controller.cancelOrderItem);
+
+/**
+ * @swagger
+ * /orders/pending-reviews:
+ *   get:
+ *     tags: [Orders]
+ *     summary: Get delivered order items not yet reviewed by the buyer
+ *     responses:
+ *       200:
+ *         description: List of delivered unreviewed order items
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/OrderItem' }
+ *       401: { description: Unauthorized }
+ */
+router.get("/pending-reviews", requireAuth, controller.getPendingReviews);
 
 // ── Seller ────────────────────────────────────────────────────────────────────
 
@@ -257,6 +279,7 @@ router.put("/items/:itemId/cancel", requireAuth, controller.cancelOrderItem);
 router.get(
   "/seller",
   requireAuth,
+  requireRole("seller"),
   validate(listOrdersQuerySchema, "query"),
   controller.listSellerOrderItems,
 );
@@ -319,6 +342,65 @@ router.put(
 );
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
+
+/**
+ * @swagger
+ * /orders/admin/items/{itemId}/status:
+ *   put:
+ *     tags: [Orders]
+ *     summary: Update order item status (admin)
+ *     description: |
+ *       Admin can update any order item regardless of which seller it belongs to.
+ *       Valid transitions:
+ *       - pending → processing | cancelled
+ *       - processing → shipped | cancelled
+ *       - shipped → delivered
+ *
+ *       On **delivered**: stock is decremented, reserved released, and a SellerPayout
+ *       record is auto-created if the item belongs to a seller.
+ *       On **cancelled**: reserved stock is released.
+ *       Parent Order status is automatically synced after every update.
+ *     parameters:
+ *       - in: path
+ *         name: itemId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [status]
+ *             properties:
+ *               status:
+ *                 type: string
+ *                 enum: [processing, shipped, delivered, cancelled]
+ *                 example: shipped
+ *               trackingNumber:
+ *                 type: string
+ *                 example: "EG123456789"
+ *     responses:
+ *       200:
+ *         description: Status updated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data:    { $ref: '#/components/schemas/OrderItem' }
+ *       400: { description: Invalid status transition }
+ *       404: { description: Item not found }
+ *       401: { description: Unauthorized }
+ *       403: { description: Forbidden — admin only }
+ */
+router.put(
+  "/admin/items/:itemId/status",
+  ...requireAdmin,
+  validate(updateOrderItemStatusSchema),
+  controller.adminUpdateOrderItemStatus,
+);
 
 /**
  * @swagger

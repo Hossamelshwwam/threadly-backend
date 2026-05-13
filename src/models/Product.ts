@@ -37,6 +37,7 @@ const productSchema = new Schema<IProduct>(
       type: Schema.Types.ObjectId,
       ref: "SellerProfile",
       required: false, // allow admin-only products
+      default: null,
     },
     categoryId: {
       type: Schema.Types.ObjectId,

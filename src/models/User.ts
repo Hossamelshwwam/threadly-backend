@@ -1,15 +1,18 @@
-import mongoose, { Document, Schema, Model } from "mongoose";
+import mongoose, { Document, Schema, Model, Types } from "mongoose";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { UserRole } from "../types";
 
 // ── Interface ─────────────────────────────────────────────────────────────────
 export interface IAddress {
-  street?: string;
-  city?: string;
+  _id?: Types.ObjectId;
+  label?: string; // e.g. "Home", "Work"
+  street: string;
+  city: string;
   state?: string;
-  postalCode?: string;
-  country?: string;
+  postalCode: string;
+  country: string;
+  isDefault: boolean;
 }
 
 export interface IUser extends Document {
@@ -18,7 +21,7 @@ export interface IUser extends Document {
   passwordHash: string;
   role: UserRole;
   phone?: string;
-  address?: IAddress;
+  addresses: IAddress[];
   isVerified: boolean;
   verificationToken?: string;
   verificationTokenExpiry?: Date;
@@ -41,13 +44,15 @@ export interface IUserModel extends Model<IUser> {
 // ── Schema ────────────────────────────────────────────────────────────────────
 const addressSchema = new Schema<IAddress>(
   {
-    street: String,
-    city: String,
-    state: String,
-    postalCode: String,
-    country: String,
+    label: { type: String, trim: true, default: "Home" },
+    street: { type: String, required: true, trim: true },
+    city: { type: String, required: true, trim: true },
+    state: { type: String, trim: true },
+    postalCode: { type: String, required: true, trim: true },
+    country: { type: String, required: true, trim: true },
+    isDefault: { type: Boolean, default: false },
   },
-  { _id: false },
+  { _id: true },
 );
 
 const userSchema = new Schema<IUser>(
@@ -81,7 +86,14 @@ const userSchema = new Schema<IUser>(
       type: String,
       trim: true,
     },
-    address: addressSchema,
+    addresses: {
+      type: [addressSchema],
+      default: [],
+      validate: {
+        validator: (v: IAddress[]) => v.length <= 10,
+        message: "Cannot save more than 10 addresses",
+      },
+    },
     isVerified: {
       type: Boolean,
       default: false,

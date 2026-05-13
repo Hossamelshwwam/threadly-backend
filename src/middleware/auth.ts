@@ -33,8 +33,11 @@ export const requireRole =
   (...roles: UserRole[]) =>
   (req: AuthRequest, _res: Response, next: NextFunction) => {
     if (!req.user) return next(new AppError("Not authenticated", 401));
-    if (!roles.includes(req.user.role))
+    if (!roles.includes(req.user.role)) {
+      console.log(roles);
+      console.log(req.user);
       return next(new AppError("Forbidden", 403));
+    }
     next();
   };
 
