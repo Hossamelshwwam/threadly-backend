@@ -69,6 +69,15 @@ export const verifyEmail = async (rawToken: string) => {
   await user.save();
 };
 
+export const sendVerificationEmailAgain = async (email: string) => {
+  const user = await User.findOne({ email });
+  if (!user) throw new AppError("User not found", 404);
+
+  const verificationToken = user.generateVerificationToken();
+  await user.save();
+  await sendVerificationEmail(user.email, user.name, verificationToken);
+};
+
 export const forgotPassword = async (email: string) => {
   const user = await User.findOne({ email });
   // Always return success to prevent email enumeration

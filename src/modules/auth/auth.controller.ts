@@ -25,6 +25,13 @@ export const verifyEmail = asyncHandler(async (req, res: Response) => {
   sendSuccess(res, null, "Email verified successfully");
 });
 
+export const sendVerificationEmail = asyncHandler(
+  async (req, res: Response) => {
+    await authService.sendVerificationEmailAgain(req.body.email);
+    sendSuccess(res, null, "Verification email sent successfully");
+  },
+);
+
 export const forgotPassword = asyncHandler(async (req, res: Response) => {
   await authService.forgotPassword(req.body.email);
   sendSuccess(res, null, "If that email exists, a reset link has been sent");

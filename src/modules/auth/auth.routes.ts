@@ -9,6 +9,7 @@ import {
   forgotPasswordSchema,
   resetPasswordSchema,
   refreshTokenSchema,
+  sendVerificationEmailSchema,
 } from "./auth.schema";
 
 /**
@@ -72,7 +73,12 @@ router.post(
  *       401: { description: Invalid credentials }
  *       403: { description: Email not verified }
  */
-router.post("/login", authLimiter, validate(loginSchema), controller.login);
+router.post(
+  "/login",
+  //  authLimiter,
+  validate(loginSchema),
+  controller.login,
+);
 
 /**
  * @swagger
@@ -91,6 +97,32 @@ router.post("/login", authLimiter, validate(loginSchema), controller.login);
  *       400: { description: Invalid or expired token }
  */
 router.get("/verify-email/:token", controller.verifyEmail);
+
+/**
+ * @swagger
+ * /auth/send-verification-email:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Send verification email
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email: { type: string, format: email, example: "user@example.com" }
+ *     responses:
+ *       200: { description: Success }
+ */
+router.post(
+  "/send-verification-email",
+  authLimiter,
+  validate(sendVerificationEmailSchema),
+  controller.sendVerificationEmail,
+);
 
 /**
  * @swagger
